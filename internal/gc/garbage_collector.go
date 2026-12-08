@@ -10,14 +10,18 @@ import (
 	"github.com/manifoldco/promptui"
 )
 
+// RunRouter executa o garbage-collect do registry conforme o ambiente:
+// "docker" usa docker exec no container; "k3s" usa kubectl exec no pod e
+// funciona em qualquer Kubernetes (o valor "k3s" é só o nome histórico).
 func RunRouter() {
 	if config.Environment == "k3s" {
-		runK3s()
+		runKubernetes()
 	} else {
 		runDocker()
 	}
 }
 
+// runDocker roda o garbage-collect com docker exec no container do registry.
 func runDocker() {
 	color.HiBlue("\n⚙️  Iniciando GC no Docker (Alvo: %s)...", config.TargetName)
 
@@ -37,8 +41,11 @@ func runDocker() {
 	executeGC(execCmd)
 }
 
-func runK3s() {
-	color.HiBlue("\n⚙️  Iniciando GC no K3s (Namespace: %s | Alvo: %s)...", config.K8sNamespace, config.TargetName)
+// runKubernetes acha o pod do registry pelo seletor de label (alvo) e roda o
+// garbage-collect dentro dele. Usa o contexto ativo do kubeconfig, então
+// serve para k3s, kubeadm, kind, minikube, EKS, GKE, AKS etc.
+func runKubernetes() {
+	color.HiBlue("\n⚙️  Iniciando GC no Kubernetes (Namespace: %s | Alvo: %s)...", config.K8sNamespace, config.TargetName)
 
 	out, err := exec.Command("kubectl", "get", "pods", "-n", config.K8sNamespace, "-l", config.TargetName, "-o", "jsonpath={.items[0].metadata.name}").Output()
 	if err != nil || strings.TrimSpace(string(out)) == "" {

@@ -79,10 +79,10 @@ func CarregarRegras(caminho string) error {
 // Aplicar valida as regras e popula as variáveis globais.
 func Aplicar(regras ArquivoRegras) error {
 	if regras.Ambiente == "" {
-		return fmt.Errorf("campo 'ambiente' é obrigatório no YAML (valores: docker ou k3s)")
+		return fmt.Errorf("campo 'ambiente' é obrigatório no YAML (valores: docker ou k3s, que vale para qualquer Kubernetes)")
 	}
 	if regras.Ambiente != "docker" && regras.Ambiente != "k3s" {
-		return fmt.Errorf("'ambiente' inválido: '%s'. Use 'docker' ou 'k3s'", regras.Ambiente)
+		return fmt.Errorf("'ambiente' inválido: '%s'. Use 'docker' ou 'k3s' (qualquer Kubernetes)", regras.Ambiente)
 	}
 	if regras.RegistryURL == "" {
 		return fmt.Errorf("campo 'url_registry' é obrigatório no YAML")
