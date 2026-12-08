@@ -5,7 +5,7 @@
 ![Go](https://img.shields.io/badge/go-1.26-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-CLI em Go para **limpar um Docker Registry privado** (`registry:2` / Distribution): mantém as **N tags mais recentes** de cada repositório, preserva tags protegidas e, no fim, roda o **garbage-collect** para liberar o disco, com o registry rodando em **Docker** ou em **K3s**.
+CLI em Go para **limpar um Docker Registry privado** (`registry:2` / Distribution): mantém as **N tags mais recentes** de cada repositório, preserva tags protegidas e, no fim, roda o **garbage-collect** para liberar o disco, com o registry rodando em **Docker** ou em **Kubernetes** (qualquer distribuição: k3s, kubeadm, kind, minikube, EKS, GKE, AKS...).
 
 ## O problema
 
@@ -71,6 +71,15 @@ go build -o limpeza-cli ./cmd/clean-registry
 - O registry precisa aceitar exclusões: `REGISTRY_STORAGE_DELETE_ENABLED=true` (ou `storage.delete.enabled: true` no `config.yml`). Sem isso, o DELETE devolve HTTP 405.
 - Para o garbage-collect: acesso ao `docker` (ambiente `docker`) ou ao `kubectl` (ambiente `k3s`) na máquina que roda a CLI.
 
+### Kubernetes
+
+O valor `ambiente: k3s` vale para **qualquer cluster Kubernetes**, não só k3s: a CLI usa o `kubectl` padrão com o contexto ativo do kubeconfig (`kubectl config current-context`). Para o garbage-collect funcionar:
+
+- **kubeconfig** apontando para o cluster certo (`KUBECONFIG` ou `~/.kube/config`). No k3s, o arquivo fica em `/etc/rancher/k3s/k3s.yaml`.
+- **Permissões (RBAC)** no namespace do registry: `get` e `list` em `pods` e `create` em `pods/exec`.
+- **Pod do registry** com o binário em `bin/registry` e a config em `/etc/docker/registry/config.yml`, como na imagem oficial `registry:2` e no chart [twuni/docker-registry](https://github.com/twuni/docker-registry.helm).
+- Se o pod tiver mais de um contêiner (sidecar), o `kubectl exec` usa o contêiner padrão do pod: confira se é o do registry.
+
 ## Uso
 
 ```bash
@@ -120,13 +129,13 @@ Modelo completo e comentado: [`config/regras-padrao.yaml`](config/regras-padrao.
 
 | Campo | Obrigatório | Descrição |
 |-------|:-----------:|-----------|
-| `ambiente` | ✔️ | `docker` ou `k3s`: onde o registry roda (define como o GC é executado) |
+| `ambiente` | ✔️ | `docker` ou `k3s`: onde o registry roda (define como o GC é executado). `k3s` serve para qualquer Kubernetes |
 | `url_registry` | ✔️ | URL base do registry, ex.: `http://localhost:5000` |
-| `alvo` | ✔️ | Docker: nome do container. K3s: seletor de label do pod, ex.: `app=registry` |
+| `alvo` | ✔️ | Docker: nome do container. Kubernetes: seletor de label do pod, ex.: `app=registry` |
 | `limite_manter` | ✔️ | Quantas tags datadas manter por repositório (>= 1) |
 | `padroes_de_data` | ✔️ | Lista de `regex` (com um grupo de captura) + `layout` de data do Go |
 | `tags_protegidas` | | Tags que nunca são apagadas, ex.: `latest`, `stable` |
-| `namespace_k8s` | | Namespace do pod no K3s (padrão: `default`) |
+| `namespace_k8s` | | Namespace do pod do registry no Kubernetes (padrão: `default`) |
 | `tls_inseguro` | | `true` aceita certificado autoassinado. Use só em laboratório |
 | `usuario` / `senha` | | Basic Auth. Prefira `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` |
 
@@ -182,7 +191,7 @@ As releases são automáticas e seguem [Semantic Versioning](https://semver.org/
 |--------|---------|-------------|
 | `feat!:`, `fix!:` ou `BREAKING CHANGE:` no corpo | `feat!: remove a flag --auto` | **major** (`v3.2.0` → `v4.0.0`) |
 | `feat:` | `feat: suporte a registry com token` | **minor** (`v3.2.0` → `v3.3.0`) |
-| `fix:` ou `perf:` | `fix(gc): pod não encontrado no k3s` | **patch** (`v3.2.0` → `v3.2.1`) |
+| `fix:` ou `perf:` | `fix(gc): pod não encontrado no kubernetes` | **patch** (`v3.2.0` → `v3.2.1`) |
 | `docs:`, `ci:`, `test:`, `chore:`, `build:`, `refactor:` | `docs: exemplo de cron` | sem release |
 
 Quando há release, o workflow roda os testes, cria a tag e publica os binários com o GoReleaser. Também dá para disparar na mão em **Actions → release → Run workflow**, escolhendo `patch`, `minor` ou `major`.

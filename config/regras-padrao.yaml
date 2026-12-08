@@ -4,14 +4,16 @@
 #  preenchidos. Os demais são opcionais.
 # ============================================================
 
-# OBRIGATÓRIO — Ambiente de execução: "docker" ou "k3s"
+# OBRIGATÓRIO — Onde o registry roda: "docker" ou "k3s".
+#               "k3s" vale para qualquer Kubernetes (k3s, kubeadm, kind, EKS...):
+#               a CLI usa o kubectl com o contexto ativo do kubeconfig.
 ambiente: "docker"
 
 # OBRIGATÓRIO — URL base do registry privado (Docker Distribution / registry:2)
 url_registry: "http://localhost:5000"
 
 # OBRIGATÓRIO — Docker: nome do container do registry (ex.: registry)
-#               K3s: seletor de label do pod (ex.: app=registry)
+#               Kubernetes: seletor de label do pod (ex.: app=registry)
 alvo: "registry"
 
 # Padrões para extrair a data das tags. O regex precisa de UM grupo de captura
@@ -47,7 +49,7 @@ padroes_de_data:
 # OBRIGATÓRIO — Quantidade de tags datadas mais recentes para MANTER por repositório (>= 1)
 limite_manter: 3
 
-# Namespace do K3s onde o pod do registry roda (só usado se ambiente = k3s)
+# Namespace do Kubernetes onde o pod do registry roda (só usado se ambiente = k3s)
 namespace_k8s: "default"
 
 # Tags que NUNCA serão apagadas, independente da data
