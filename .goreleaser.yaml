@@ -1,0 +1,60 @@
+# Gera os binários e a release no GitHub a partir de uma tag vX.Y.Z.
+# Teste local: goreleaser release --snapshot --clean
+version: 2
+
+project_name: limpeza-cli
+
+before:
+  hooks:
+    - go test ./...
+
+builds:
+  - id: limpeza-cli
+    main: ./cmd/clean-registry
+    binary: limpeza-cli
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - config/regras-padrao.yaml
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge pull request"
+
+release:
+  name_template: "v{{ .Version }}"
+  header: |
+    ## Instalação
+
+    Baixe o arquivo do seu sistema abaixo, extraia e rode:
+
+    ```bash
+    # Linux amd64
+    curl -sL https://github.com/and3510/vanishregistry-limpeza-cli/releases/download/v{{ .Version }}/limpeza-cli_{{ .Version }}_linux_amd64.tar.gz | tar xz
+    ./limpeza-cli --version
+    ./limpeza-cli --config config/regras-padrao.yaml --auto --dry-run
+    ```
+
+    Ou com Go: `go install github.com/and3510/vanishregistry-limpeza-cli/cmd/clean-registry@v{{ .Version }}`
+
+    Confira a integridade com o `checksums.txt` (`sha256sum -c checksums.txt --ignore-missing`).

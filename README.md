@@ -1,6 +1,7 @@
 # vanishregistry-limpeza-cli
 
 [![ci](https://github.com/and3510/vanishregistry-limpeza-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/and3510/vanishregistry-limpeza-cli/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/and3510/vanishregistry-limpeza-cli)](https://github.com/and3510/vanishregistry-limpeza-cli/releases/latest)
 ![Go](https://img.shields.io/badge/go-1.26-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -41,6 +42,17 @@ Proteções embutidas:
 - Paginação do catálogo e das tags (header `Link`), para registries grandes.
 
 ## Instalação
+
+Binários prontos para Linux, macOS e Windows (amd64 e arm64) estão em [Releases](https://github.com/and3510/vanishregistry-limpeza-cli/releases/latest):
+
+```bash
+# ex.: Linux amd64
+VERSAO=3.2.0
+curl -sL https://github.com/and3510/vanishregistry-limpeza-cli/releases/download/v${VERSAO}/limpeza-cli_${VERSAO}_linux_amd64.tar.gz | tar xz
+sudo install limpeza-cli /usr/local/bin/
+```
+
+Com Go instalado:
 
 ```bash
 go install github.com/and3510/vanishregistry-limpeza-cli/cmd/clean-registry@latest
