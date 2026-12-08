@@ -7,12 +7,16 @@
 # OBRIGATÓRIO — Ambiente de execução: "docker" ou "k3s"
 ambiente: "docker"
 
-# OBRIGATÓRIO — URL base do registry (sem barra no final)
-url_registry: "https://app.docker.com"
+# OBRIGATÓRIO — URL base do registry privado (Docker Distribution / registry:2)
+url_registry: "http://localhost:5000"
 
-# OBRIGATÓRIO — Nome do container (Docker) ou label do pod (K3s)
+# OBRIGATÓRIO — Docker: nome do container do registry (ex.: registry)
+#               K3s: seletor de label do pod (ex.: app=registry)
 alvo: "registry"
 
+# Padrões para extrair a data das tags. O regex precisa de UM grupo de captura
+# com a data, e o layout segue o formato de data do Go (2006-01-02 15:04:05).
+# Se mais de um padrão casar, vale o trecho mais longo.
 padroes_de_data:
   # Padrão Principal (Ex: 0.0.1-homolog-20260615-081848)
   - regex: '(\d{8}-\d{6})'
@@ -40,7 +44,7 @@ padroes_de_data:
   - regex: '(\d{14})'
     layout: '20060102150405'
 
-# Quantidade de tags mais recentes para MANTER por repositório
+# OBRIGATÓRIO — Quantidade de tags datadas mais recentes para MANTER por repositório (>= 1)
 limite_manter: 3
 
 # Namespace do K3s onde o pod do registry roda (só usado se ambiente = k3s)
@@ -51,7 +55,11 @@ tags_protegidas:
   - "latest"
   - "stable"
 
-# OPCIONAL — Credenciais de autenticação do registry
-# Deixe em branco ou remova se o registry não exigir autenticação
+# OPCIONAL — Aceitar certificado TLS inválido/autoassinado. Use só em laboratório.
+tls_inseguro: false
+
+# OPCIONAL — Credenciais de autenticação do registry (Basic Auth).
+# Prefira as variáveis de ambiente REGISTRY_USERNAME e REGISTRY_PASSWORD,
+# que têm prioridade sobre os campos abaixo e evitam senha em texto puro.
 usuario: ""
 senha: ""

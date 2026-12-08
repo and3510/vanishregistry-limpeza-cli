@@ -1,87 +1,106 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"log"
-	"sort"
 	"strings"
 
-	"vanishregistry-limpeza-cli/internal/config"
-	"vanishregistry-limpeza-cli/internal/gc"
-	"vanishregistry-limpeza-cli/internal/registry"
+	"github.com/and3510/vanishregistry-limpeza-cli/internal/config"
+	"github.com/and3510/vanishregistry-limpeza-cli/internal/gc"
+	"github.com/and3510/vanishregistry-limpeza-cli/internal/plan"
+	"github.com/and3510/vanishregistry-limpeza-cli/internal/registry"
 
 	"github.com/fatih/color"
 	"github.com/manifoldco/promptui"
 )
 
-func Run() {
+// resumo acumula o resultado da execução para o relatório final.
+type resumo struct {
+	apagadas int
+	falhas   int
+	pulados  []string
+}
+
+// Run executa o modo automático ou o interativo, conforme config.IsAuto.
+func Run() error {
+	modo := "Interativo"
 	if config.IsAuto {
-		color.Cyan("🚀 Registry Cleaner CLI v3.1 — Modo Automático (%s)", strings.ToUpper(config.Environment))
-		color.Cyan("🔗 URL: %s | 🎯 Alvo: %s\n", config.RegistryURL, config.TargetName)
-		
-		repos, err := registry.FetchCatalog()
-		if err != nil {
-			log.Fatalf("❌ Erro ao buscar catálogo: %v", err)
-		}
-
-		for _, repo := range repos {
-			processRepository(repo)
-		}
-		gc.RunRouter()
-		return
+		modo = "Automático"
 	}
-
-	// Modo Interativo
-	color.Cyan("🚀 Registry Cleaner CLI v3.1 — Modo Interativo (%s)", strings.ToUpper(config.Environment))
-	color.Cyan("🔗 URL: %s | 🎯 Alvo: %s\n", config.RegistryURL, config.TargetName)
+	color.Cyan("🚀 Registry Cleaner CLI %s — Modo %s (%s)", config.Version, modo, strings.ToUpper(config.Environment))
+	color.Cyan("🔗 URL: %s | 🎯 Alvo: %s | 📌 Manter: %d por repositório", config.RegistryURL, config.TargetName, config.KeepCount)
+	if config.DryRun {
+		color.Yellow("🧪 DRY-RUN: nada será apagado.")
+	}
 
 	repos, err := registry.FetchCatalog()
 	if err != nil {
-		log.Fatalf("❌ Erro fatal ao buscar catálogo: %v", err)
+		return err
 	}
 
-	color.HiWhite("\n📊 ESTADO ATUAL DO REGISTRY:")
-	printSummary(repos)
-
-	modePrompt := promptui.Select{
-		Label: "O que deseja fazer?",
-		Items: []string{"Limpar TODOS os repositórios", "Limpar UMA imagem específica", "Sair"},
-	}
-
-	_, mode, err := modePrompt.Run()
-	if err != nil || mode == "Sair" {
-		color.Yellow("Operação abortada.")
-		return
-	}
-
-	if mode == "Limpar TODOS os repositórios" {
-		runCleanAll(repos)
+	var r resumo
+	if config.IsAuto {
+		for _, repo := range repos {
+			r.processar(repo)
+		}
 	} else {
-		runCleanSingle(repos)
+		color.HiWhite("\n📊 ESTADO ATUAL DO REGISTRY:")
+		printSummary(repos)
+
+		modePrompt := promptui.Select{
+			Label: "O que deseja fazer?",
+			Items: []string{"Limpar TODOS os repositórios", "Limpar UMA imagem específica", "Sair"},
+		}
+		_, mode, err := modePrompt.Run()
+		if err != nil || mode == "Sair" {
+			color.Yellow("Operação abortada.")
+			return nil
+		}
+
+		var cancelado bool
+		if mode == "Limpar TODOS os repositórios" {
+			cancelado = r.runCleanAll(repos)
+		} else {
+			cancelado = r.runCleanSingle(repos)
+		}
+		if cancelado {
+			return nil
+		}
 	}
 
+	r.imprimir()
+
+	if config.DryRun {
+		color.Yellow("\n🧪 DRY-RUN: o garbage-collect não foi executado.")
+		return nil
+	}
+	// O GC roda mesmo sem exclusões nesta execução: pode haver blobs órfãos
+	// de execuções anteriores ou de exclusões feitas por fora.
 	gc.RunRouter()
-	color.HiWhite("\nProcesso finalizado. Até logo!")
+
+	if r.falhas > 0 || len(r.pulados) > 0 {
+		return errors.New("a limpeza terminou com falhas (veja o resumo acima)")
+	}
+	return nil
 }
 
-func runCleanAll(repos []string) {
+func (r *resumo) runCleanAll(repos []string) (cancelado bool) {
 	prompt := promptui.Select{
 		Label: fmt.Sprintf("Confirma limpeza de TODOS os %d repositórios?", len(repos)),
 		Items: []string{"Sim, limpar todos", "Não, voltar"},
 	}
 	if _, confirm, _ := prompt.Run(); confirm != "Sim, limpar todos" {
 		color.Yellow("Operação abortada.")
-		return
+		return true
 	}
-
 	for _, repo := range repos {
-		processRepository(repo)
+		r.processar(repo)
 	}
-	color.HiCyan("\n✨ Varredura concluída!")
+	return false
 }
 
-func runCleanSingle(repos []string) {
-	var items []string
+func (r *resumo) runCleanSingle(repos []string) (cancelado bool) {
+	items := make([]string, 0, len(repos)+1)
 	for _, repo := range repos {
 		tags, _ := registry.FetchTags(repo)
 		items = append(items, fmt.Sprintf("%-50s [%d tags]", repo, len(tags)))
@@ -101,81 +120,108 @@ func runCleanSingle(repos []string) {
 	idx, _, err := prompt.Run()
 	if err != nil || idx == len(repos) {
 		color.Yellow("Operação cancelada.")
-		return
+		return true
 	}
-
-	processRepository(repos[idx])
-	color.HiCyan("\n✨ Limpeza concluída!")
+	r.processar(repos[idx])
+	return false
 }
 
 func printSummary(repos []string) {
 	fmt.Println(color.HiBlackString("---------------------------------------------------"))
 	for _, repo := range repos {
-		tags, _ := registry.FetchTags(repo)
-		dateCount := 0
-		for _, tag := range tags {
-			if !config.ProtectedTags[tag] && !registry.ParseTagDate(tag).IsZero() {
-				dateCount++
-			}
+		tags, err := registry.FetchTags(repo)
+		if err != nil {
+			color.Red("  • %-40s : erro ao listar tags (%v)", repo, err)
+			continue
 		}
-
-		msg := fmt.Sprintf("  • %-40s : %d tags (%d com data)", repo, len(tags), dateCount)
-		if dateCount > config.KeepCount {
-			color.Yellow(msg + " [SUJO]")
+		p := plan.Calcular(tags, config.KeepCount, config.ProtectedTags, registry.ParseTagDate)
+		msg := fmt.Sprintf("  • %-40s : %d tags (%d a apagar)", repo, len(tags), len(p.Apagar))
+		if len(p.Apagar) > 0 {
+			color.Yellow("%s [SUJO]", msg)
 		} else {
-			color.Green(msg + " [LIMPO]")
+			color.Green("%s [LIMPO]", msg)
 		}
 	}
 	fmt.Println(color.HiBlackString("---------------------------------------------------"))
 }
 
-func processRepository(repo string) {
-	color.HiMagenta("\n📦 Limpando: %s", repo)
+// processar aplica o plano a um repositório.
+//
+// Apagar um manifest remove TODAS as tags que apontam para ele. Por isso os
+// digests das tags que ficam (as N mais recentes, as protegidas e as sem
+// data) são resolvidos antes. Se algum deles não puder ser lido, o
+// repositório é pulado: sem essa informação não há como garantir que uma
+// tag mantida não seria apagada junto.
+func (r *resumo) processar(repo string) {
+	color.HiMagenta("\n📦 %s", repo)
 	allTags, err := registry.FetchTags(repo)
 	if err != nil {
 		color.Red("  ❌ Erro ao buscar tags: %v", err)
+		r.pulados = append(r.pulados, repo)
 		return
 	}
 
-	var dateTags, keepTags []string
-	for _, tag := range allTags {
-		if config.ProtectedTags[tag] || registry.ParseTagDate(tag).IsZero() {
-			keepTags = append(keepTags, tag)
-		} else {
-			dateTags = append(dateTags, tag)
-		}
-	}
-
-	sort.Slice(dateTags, func(i, j int) bool {
-		return registry.ParseTagDate(dateTags[i]).Before(registry.ParseTagDate(dateTags[j]))
-	})
-
-	if len(dateTags) <= config.KeepCount {
-		color.Green("  ✔️ Nada a deletar (total de tags com data <= %d)", config.KeepCount)
+	p := plan.Calcular(allTags, config.KeepCount, config.ProtectedTags, registry.ParseTagDate)
+	if len(p.Apagar) == 0 {
+		color.Green("  ✔️ Nada a apagar (%d tags datadas, limite %d)", len(p.Manter), config.KeepCount)
 		return
 	}
 
-	manter := dateTags[len(dateTags)-config.KeepCount:]
-	deletar := dateTags[:len(dateTags)-config.KeepCount]
-
-	protectedDigests := make(map[string]bool)
-	for _, tag := range append(manter, keepTags...) {
-		digest, _ := registry.GetDigest(repo, tag)
-		if digest != "" {
-			protectedDigests[digest] = true
-		}
-	}
-
-	for _, tag := range deletar {
+	protegidos := make(map[string]string) // digest -> tag que o protege
+	for _, tag := range append(append([]string{}, p.Manter...), p.Ignoradas...) {
 		digest, err := registry.GetDigest(repo, tag)
-		if err != nil || protectedDigests[digest] {
+		if err != nil {
+			color.Red("  ❌ Não consegui ler o digest da tag mantida %q (%v). Repositório pulado por segurança.", tag, err)
+			r.pulados = append(r.pulados, repo)
+			return
+		}
+		protegidos[digest] = tag
+	}
+
+	tratados := make(map[string]bool) // digests já apagados (ou que seriam, no dry-run)
+	for _, tag := range p.Apagar {
+		digest, err := registry.GetDigest(repo, tag)
+		if err != nil {
+			color.Red("  ❌ %s: erro ao ler digest: %v", tag, err)
+			r.falhas++
 			continue
 		}
-		if err = registry.DeleteByDigest(repo, digest); err == nil {
-			color.Green("  ✔️ %s: eliminada", tag)
-			protectedDigests[digest] = true
-		} else {
-			color.Red("  ❌ %s: Falha: %v", tag, err)
+		if dono, ok := protegidos[digest]; ok {
+			color.HiBlack("  ↷ %s: mesma imagem de %q, mantida", tag, dono)
+			continue
 		}
+		if tratados[digest] {
+			color.HiBlack("  ↷ %s: mesma imagem de uma tag já removida", tag)
+			continue
+		}
+
+		if config.DryRun {
+			color.Yellow("  🧪 %s: seria apagada (%s)", tag, digest)
+			tratados[digest] = true
+			continue
+		}
+		if err := registry.DeleteByDigest(repo, digest); err != nil {
+			color.Red("  ❌ %s: falha: %v", tag, err)
+			r.falhas++
+			continue
+		}
+		color.Green("  ✔️ %s: apagada", tag)
+		tratados[digest] = true
+		r.apagadas++
+	}
+}
+
+func (r *resumo) imprimir() {
+	color.HiWhite("\n📋 Resumo")
+	if config.DryRun {
+		color.HiWhite("  Modo dry-run: nenhuma tag foi apagada.")
+	} else {
+		color.HiWhite("  Manifests apagados: %d", r.apagadas)
+	}
+	if r.falhas > 0 {
+		color.Red("  Falhas: %d", r.falhas)
+	}
+	if len(r.pulados) > 0 {
+		color.Red("  Repositórios pulados: %s", strings.Join(r.pulados, ", "))
 	}
 }

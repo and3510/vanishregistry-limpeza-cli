@@ -1,12 +1,10 @@
 package gc
 
-
-
 import (
 	"os/exec"
 	"strings"
 
-	"vanishregistry-limpeza-cli/internal/config"
+	"github.com/and3510/vanishregistry-limpeza-cli/internal/config"
 
 	"github.com/fatih/color"
 	"github.com/manifoldco/promptui"
@@ -22,7 +20,7 @@ func RunRouter() {
 
 func runDocker() {
 	color.HiBlue("\n⚙️  Iniciando GC no Docker (Alvo: %s)...", config.TargetName)
-	
+
 	out, err := exec.Command("docker", "ps", "--filter", "name="+config.TargetName, "--format", "{{.ID}}").Output()
 	if err != nil || strings.TrimSpace(string(out)) == "" {
 		color.Red("❌ Container '%s' não encontrado: %v", config.TargetName, err)
@@ -41,7 +39,7 @@ func runDocker() {
 
 func runK3s() {
 	color.HiBlue("\n⚙️  Iniciando GC no K3s (Namespace: %s | Alvo: %s)...", config.K8sNamespace, config.TargetName)
-	
+
 	out, err := exec.Command("kubectl", "get", "pods", "-n", config.K8sNamespace, "-l", config.TargetName, "-o", "jsonpath={.items[0].metadata.name}").Output()
 	if err != nil || strings.TrimSpace(string(out)) == "" {
 		color.Red("❌ Pod não encontrado (namespace: %s, label: %s)", config.K8sNamespace, config.TargetName)
