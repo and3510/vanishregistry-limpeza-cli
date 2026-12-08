@@ -1,0 +1,13 @@
+# Binário
+/limpeza-cli
+/clean-registry
+/dist/
+
+# Regras locais (podem conter credenciais); o modelo versionado é config/regras-padrao.yaml
+regras.yaml
+*.local.yaml
+
+# Editor / SO
+.idea/
+.vscode/
+.DS_Store

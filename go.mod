@@ -1,4 +1,4 @@
-module vanishregistry-limpeza-cli
+module github.com/and3510/vanishregistry-limpeza-cli
 
 go 1.26.2
 
