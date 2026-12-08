@@ -1,25 +1,104 @@
 name: release
 
+# Release automática a cada push na main:
+#   1. calcula a próxima versão pelos commits desde a última tag (Conventional Commits)
+#   2. se houver feat/fix/breaking change, cria a tag vX.Y.Z
+#   3. publica a release com os binários (GoReleaser)
+#
+# Também dá para:
+#   - rodar manualmente (Actions > release > Run workflow) escolhendo o bump
+#   - enviar uma tag vX.Y.Z na mão (só publica a release)
+
 on:
   push:
+    branches: [main]
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Tipo de versão (auto = decide pelos commits)"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
 
 permissions:
   contents: write
 
+# Duas releases ao mesmo tempo poderiam calcular a mesma tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Base usada só enquanto o repositório não tem nenhuma tag.
+  INITIAL_VERSION: v3.1.0
+
 jobs:
-  goreleaser:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Calcular versão
+        id: version
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # Tag enviada na mão: só publica.
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            echo "create=false" >> "$GITHUB_OUTPUT"
+            echo "Tag enviada manualmente: $GITHUB_REF_NAME"
+            exit 0
+          fi
+
+          if git describe --tags --exact-match --match 'v*' HEAD >/dev/null 2>&1; then
+            echo "O commit atual já tem tag; nada a fazer."
+            exit 0
+          fi
+
+          source <(./.github/scripts/next-version.sh "$BUMP")
+          echo "Última tag: ${previous:-nenhuma} | bump: $bump | próxima: ${tag:-nenhuma}"
+
+          if [[ -z "$previous" && "$GITHUB_EVENT_NAME" == "push" ]]; then
+            # A primeira release fica a cargo de quem mantém o projeto,
+            # para a versão inicial ser escolhida e não deduzida do histórico.
+            echo "Ainda não há tags. Faça a primeira release em Actions > release > Run workflow."
+            exit 0
+          fi
+          if [[ -z "$tag" ]]; then
+            echo "Nenhum commit feat/fix/breaking desde $previous: sem release."
+            exit 0
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "create=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-go@v5
+        if: steps.version.outputs.tag != ''
         with:
           go-version-file: go.mod
 
+      - name: Testes
+        if: steps.version.outputs.tag != ''
+        run: go test ./...
+
+      - name: Criar tag
+        if: steps.version.outputs.create == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "anderson"
+          git config user.email "and.dovale@gmail.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "$TAG"
+
+      # Tags criadas com o GITHUB_TOKEN não disparam outros workflows,
+      # por isso a release é publicada aqui mesmo, no mesmo job.
       - uses: goreleaser/goreleaser-action@v6
+        if: steps.version.outputs.tag != ''
         with:
           distribution: goreleaser
           version: "~> v2"

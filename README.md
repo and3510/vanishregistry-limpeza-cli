@@ -174,6 +174,19 @@ go vet ./...
 
 O CI (GitHub Actions) roda `gofmt`, `go vet`, os testes com `-race` e o build a cada push e pull request.
 
+## Versionamento e releases
+
+As releases são automáticas e seguem [Semantic Versioning](https://semver.org/lang/pt-BR/) a partir das mensagens de commit ([Conventional Commits](https://www.conventionalcommits.org/pt-br/)). A cada push na `main`, o workflow [`release.yml`](.github/workflows/release.yml) olha os commits desde a última tag:
+
+| Commit | Exemplo | Nova versão |
+|--------|---------|-------------|
+| `feat!:`, `fix!:` ou `BREAKING CHANGE:` no corpo | `feat!: remove a flag --auto` | **major** (`v3.2.0` → `v4.0.0`) |
+| `feat:` | `feat: suporte a registry com token` | **minor** (`v3.2.0` → `v3.3.0`) |
+| `fix:` ou `perf:` | `fix(gc): pod não encontrado no k3s` | **patch** (`v3.2.0` → `v3.2.1`) |
+| `docs:`, `ci:`, `test:`, `chore:`, `build:`, `refactor:` | `docs: exemplo de cron` | sem release |
+
+Quando há release, o workflow roda os testes, cria a tag e publica os binários com o GoReleaser. Também dá para disparar na mão em **Actions → release → Run workflow**, escolhendo `patch`, `minor` ou `major`.
+
 ## Licença
 
 [MIT](LICENSE)
